@@ -8,11 +8,17 @@ alter table public.inquiries
   add column if not exists consult_method text,
   add column if not exists purpose_completed_at timestamptz,
   add column if not exists retention_anchor_at timestamptz;
+  ,add column if not exists legal_hold boolean
 
 -- Protect inserts made outside submit_consultation (including temporary
 -- rollback to the previous Edge Function) from missing a retention anchor.
 alter table public.inquiries
   alter column retention_anchor_at set default pg_catalog.now();
+
+-- Legal preservation holds are explicit and default to protecting no rows.
+update public.inquiries set legal_hold = false where legal_hold is null;
+alter table public.inquiries alter column legal_hold set default false;
+alter table public.inquiries alter column legal_hold set not null;
 
 do $constraint$
 begin
@@ -164,7 +170,8 @@ as $function$
 begin
   delete from public.inquiries
   where coalesce(retention_anchor_at, created_at)
-    <= pg_catalog.now() - interval '1 year';
+    <= pg_catalog.now() - interval '1 year'
+    and legal_hold is not true;
 
   delete from public.consultation_rate_limits
   where created_at <= pg_catalog.now() - interval '24 hours';
