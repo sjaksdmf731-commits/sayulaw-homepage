@@ -17,6 +17,9 @@ create index if not exists inquiries_purpose_completed_at_idx
   on public.inquiries (purpose_completed_at)
   where purpose_completed_at is not null;
 
+create index if not exists consultation_rate_limits_created_at_idx
+  on public.consultation_rate_limits (created_at);
+
 create or replace function public.submit_consultation(
   p_ip_hash text,
   p_request_hash text,
