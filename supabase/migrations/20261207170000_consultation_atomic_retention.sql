@@ -1,12 +1,13 @@
 -- Atomic consultation intake and documented retention lifecycle.
--- Supabase Cron is backed by pg_cron. The extension is available in this project.
-create extension if not exists pg_cron with schema pg_catalog;
--- The migration owner (postgres) owns the scheduled job and can access cron metadata.
+-- Cron activation is intentionally kept out of this migration.
+-- See docs/consultation-retention-runbook.md for read-only impact checks
+-- and the separately approved scheduling step.
 
 alter table public.inquiries
   add column if not exists preferred_date text,
   add column if not exists consult_method text,
-  add column if not exists purpose_completed_at timestamptz;
+  add column if not exists purpose_completed_at timestamptz,
+  add column if not exists retention_anchor_at timestamptz;
 
 do $constraint$
 begin
@@ -26,13 +27,14 @@ $constraint$;
 -- Existing completed inquiries predate purpose_completed_at; use their
 -- original receipt time as a conservative, deterministic completion proxy.
 update public.inquiries
-set purpose_completed_at = coalesce(created_at, pg_catalog.now())
+set purpose_completed_at = coalesce(purpose_completed_at, created_at, pg_catalog.now()),
+    retention_anchor_at = coalesce(retention_anchor_at, purpose_completed_at, created_at, pg_catalog.now())
 where status = 'done'
-  and purpose_completed_at is null;
+  and (purpose_completed_at is null or retention_anchor_at is null);
 
-create index if not exists inquiries_purpose_completed_at_idx
-  on public.inquiries (purpose_completed_at)
-  where purpose_completed_at is not null;
+create index if not exists inquiries_retention_anchor_at_idx
+  on public.inquiries (retention_anchor_at)
+  where retention_anchor_at is not null;
 
 create index if not exists consultation_rate_limits_created_at_idx
   on public.consultation_rate_limits (created_at);
@@ -121,9 +123,12 @@ set search_path = ''
 as $function$
 begin
   if new.status = 'done' and old.status is distinct from 'done' then
-    new.purpose_completed_at := coalesce(new.purpose_completed_at, pg_catalog.now());
-  elsif new.status is distinct from 'done' then
-    new.purpose_completed_at := null;
+    new.purpose_completed_at := pg_catalog.now();
+    new.retention_anchor_at := pg_catalog.now();
+  elsif old.status = 'done' and new.status is distinct from 'done' then
+    -- Reopening a completed inquiry restarts its retention clock instead of
+    -- making an old row immediately eligible for deletion.
+    new.retention_anchor_at := pg_catalog.now();
   end if;
   return new;
 end;
@@ -145,27 +150,14 @@ set search_path = ''
 as $function$
 begin
   delete from public.inquiries
-  where (
-    status = 'done'
-    and coalesce(purpose_completed_at, created_at) <= pg_catalog.now() - interval '1 year'
-  ) or (
-    status <> 'done'
-    and created_at <= pg_catalog.now() - interval '1 year'
-  );
+  where coalesce(retention_anchor_at, created_at)
+    <= pg_catalog.now() - interval '1 year';
 
   delete from public.consultation_rate_limits
   where created_at <= pg_catalog.now() - interval '24 hours';
 
-  delete from cron.job_run_details
-  where end_time < pg_catalog.now() - interval '30 days';
 end;
 $function$;
 
 revoke all on function public.purge_expired_consultation_data() from public, anon, authenticated;
-
-select cron.schedule(
-  'sayul-consultation-retention-cleanup',
-  '*/15 * * * *',
-  'select public.purge_expired_consultation_data();'
-);
 
