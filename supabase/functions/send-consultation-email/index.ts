@@ -95,7 +95,7 @@ Deno.serve(async (request) => {
     // three values together in message. Parse that exact legacy payload so the
     // Edge Function can be deployed before the updated frontend without loss.
     if (!preferredDate || !consultMethod) {
-      const legacyMatch = /^상담 희망일:\\s*(.*?)\\r?\\n상담 희망내용:\\s*([\\s\\S]*?)\\r?\\n상담 방식:\\s*(전화상담|방문상담)\\s*$/.exec(rawMessage);
+      const legacyMatch = /^상담 희망일:\s*(.*?)\r?\n상담 희망내용:\s*([\s\S]*?)\r?\n상담 방식:\s*(전화상담|방문상담)\s*$/.exec(rawMessage);
       if (legacyMatch) {
         if (!preferredDate) preferredDate = legacyMatch[1].trim();
         if (!consultMethod) consultMethod = legacyMatch[3];
