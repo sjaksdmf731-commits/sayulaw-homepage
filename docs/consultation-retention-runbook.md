@@ -24,8 +24,9 @@ select
   coalesce(status, '<NULL>') as status,
   count(*) as total_rows,
   count(*) filter (
-    where coalesce(retention_anchor_at, created_at)
-      <= now() - interval '1 year'
+    where status = 'done'
+      and coalesce(retention_anchor_at, created_at)
+        <= now() - interval '1 year'
   ) as eligible_for_deletion,
   count(*) filter (
     where retention_anchor_at is null and created_at is null
@@ -41,8 +42,9 @@ select
   purpose_completed_at,
   retention_anchor_at
 from public.inquiries
-where coalesce(retention_anchor_at, created_at)
-  <= now() - interval '1 year'
+where status = 'done'
+  and coalesce(retention_anchor_at, created_at)
+    <= now() - interval '1 year'
 order by created_at asc;
 ```
 
@@ -129,6 +131,7 @@ limit 10;
 - 기존 데이터의 `retention_anchor_at`은 마이그레이션 시 접수일(`created_at`)로 초기화한다. `created_at`이 비어 있는 기존 행은 마이그레이션 시점부터 보수적으로 1년을 계산한다.
 - 신규 상담은 `submit_consultation`에서 `retention_anchor_at`을 접수 시각으로 명시해 저장한다. 컬럼 기본값도 설정해 다른 INSERT 경로 및 구 Edge Function으로 일시 복귀하는 경우의 기준일 누락을 방어한다.
 - NULL 상태도 동일한 기준으로 누락 없이 평가한다.
+- 처리 완료(`status = 'done'`) 상담만 처리 완료 시점부터 1년 경과 후 자동 파기한다. 신규·연락 완료 상태는 목적이 완료되지 않은 것으로 보고 자동 파기 대상에서 제외한다.
 - `legal_hold = true`인 상담은 보유기간이 지났더라도 자동 파기 함수에서 제외한다. 관리자 화면의 법적 보존 설정은 실제 법적 보존·분쟁 대응 필요성을 확인한 담당자만 변경하며, 해제 전에도 보존 필요성이 종료됐는지 확인한다.
 
 ## 5. 이메일 수신함 수동 점검
