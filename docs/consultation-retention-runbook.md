@@ -12,6 +12,7 @@
 6. Supabase/Resend의 실제 데이터 처리·저장 국가, 국외 이전 시점·방법·법적 근거, 수탁사 재위탁 및 보존 조건을 공식 문서·계약으로 확인하고 필요한 국외 이전 고지 여부를 개인정보 전문가와 검토한다. Resend의 발송 본문·이벤트 로그 보유 여부와 삭제 절차도 별도로 확인한다. Supabase의 자동 백업·PITR 등 백업 유형별 보존기간, 백업 내 삭제 데이터의 잔존 기간 및 복구·만료 정책도 확인한다. `contact@sayulaw.co.kr` 수신 메일함 제공자의 업체명, 위탁·국외 이전 여부, 메일함·휴지통·아카이브·백업 보존기간과 삭제 절차도 확인한다. 확인 전에는 데이터베이스 삭제가 모든 백업·로그 사본의 즉시 삭제를 뜻한다고 안내하지 않는다. **백업 복구가 발생하면 과거 파기 완료 데이터가 되살아날 수 있으므로, 서비스 재개 전에 삭제 대상과 법적 보존 대상 여부를 다시 집계하고, 승인된 파기를 재적용한 뒤 재집계 결과를 확인한다. 법적 보존·분쟁 보전 대상은 파기 함수가 일괄 삭제하지 않도록 별도 보호 방안을 먼저 마련한다.**
 7. 홈페이지 배포 직전에 `privacy.html`의 시행일과 개정일을 실제 공개일(연·월·일)로 확정한다. 확정되지 않은 처리방침 변경본은 공개하지 않는다. PR #2에서는 처리방침 문구가 확정되기 전까지 `privacy.html`을 변경하지 않고 기존 공개본을 유지한다.
 8. 이메일 수신함 정리 담당자와 대체 담당자를 실명 또는 직책으로 지정하고, 매월 점검일을 캘린더에 등록한다. 담당자 미지정 상태에서는 이메일 보유기간 관리가 준비된 것으로 간주하지 않는다.
+8. Edge Function 배포 전 `CONSULTATION_INTAKE_ENABLED` 환경변수를 명시적으로 `true`로 설정하고, 접수 재개 승인을 받은 뒤에만 활성화한다. 이 값이 정확히 `true`가 아니면 함수는 요청 본문 처리·DB 저장·이메일 발송 전에 HTTP 503을 반환한다. 환경변수 설정 및 변경은 별도 승인 후 수행한다.
 9. Edge Function의 IP 제한이 실제로 신뢰할 수 있는 클라이언트 IP를 기준으로 동작하는지 확인한다. `x-forwarded-for` 첫 값을 그대로 신뢰해도 되는지는 Supabase 및 앞단 프록시의 공식 문서 또는 별도 스테이징 프로젝트에서 확인한다. 운영 환경에 위조 헤더를 보내 검증하지 않는다(실제 상담 접수와 이메일 발송이 발생할 수 있음). 클라이언트가 임의로 지정할 수 있는 헤더라면 플랫폼이 보장하는 IP 헤더로 교체하거나 별도 보조 제한을 구현하고 스테이징에서 테스트한다. 이 취약점은 현재 운영 중인 v4에도 존재할 수 있으므로 PR #2와 별개로 별도 긴급 수정 작업으로 추적한다. **검증 및 필요한 코드 보완이 끝나기 전에는 PR #2의 운영 DB 마이그레이션, Edge Function 배포, PR 병합·프런트 배포 및 크론 등록을 모두 보류한다.**
 
 ## 2. 읽기 전용 영향도 확인 SQL
@@ -67,7 +68,44 @@ select cron.schedule(
 select jobid, jobname, schedule, command, active
 from cron.job
 where jobname = 'sayul-consultation-retention-cleanup';
+
+-- 크론 실행 역할과 파기 함수 소유자 및 실행 권한을 확인한다.
+select
+  j.jobid,
+  j.username as cron_execution_role,
+  pg_get_userbyid(p.proowner) as purge_function_owner,
+  has_function_privilege(j.username, p.oid, 'EXECUTE') as cron_role_can_execute
+from cron.job j
+join pg_proc p on p.oid = 'public.purge_expired_consultation_data()'::regprocedure
+where j.jobname = 'sayul-consultation-retention-cleanup';
 ```
+
+마이그레이션 적용 후 함수 실행 권한도 읽기 전용으로 확인한다. 아래 결과에서 파기 함수는 `PUBLIC`, `anon`, `authenticated`, `service_role` 모두 실행 불가여야 하며, 접수 RPC는 `service_role` 실행이 가능해야 한다.
+
+```sql
+select
+  has_function_privilege('anon', 'public.purge_expired_consultation_data()', 'EXECUTE') as anon_can_purge,
+  has_function_privilege('authenticated', 'public.purge_expired_consultation_data()', 'EXECUTE') as authenticated_can_purge,
+  has_function_privilege('service_role', 'public.purge_expired_consultation_data()', 'EXECUTE') as service_role_can_purge,
+  has_function_privilege('service_role', 'public.submit_consultation(text,text,text,text,text,text,text)', 'EXECUTE') as service_role_can_submit;
+
+select
+  p.oid::regprocedure as function_name,
+  coalesce(r.rolname, 'PUBLIC') as grantee,
+  x.privilege_type,
+  x.is_grantable
+from pg_proc p
+cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x
+left join pg_roles r on r.oid = x.grantee
+where p.oid in (
+  'public.purge_expired_consultation_data()'::regprocedure,
+  'public.submit_consultation(text,text,text,text,text,text,text)'::regprocedure
+)
+  and x.privilege_type = 'EXECUTE'
+order by function_name, grantee;
+```
+
+크론의 `cron_execution_role`이 함수 소유자와 일치하거나 해당 함수의 실행 권한을 보유해야 한다. 현재 프로젝트의 실제 역할은 운영 DB에서 별도로 확인하기 전까지 미확인이다.
 
 첫 실행 이후에는 다음 읽기 전용 쿼리로 실행 성공·실패를 확인한다.
 
@@ -91,6 +129,7 @@ limit 10;
 - 기존 데이터의 `retention_anchor_at`은 마이그레이션 시 접수일(`created_at`)로 초기화한다. `created_at`이 비어 있는 기존 행은 마이그레이션 시점부터 보수적으로 1년을 계산한다.
 - 신규 상담은 `submit_consultation`에서 `retention_anchor_at`을 접수 시각으로 명시해 저장한다. 컬럼 기본값도 설정해 다른 INSERT 경로 및 구 Edge Function으로 일시 복귀하는 경우의 기준일 누락을 방어한다.
 - NULL 상태도 동일한 기준으로 누락 없이 평가한다.
+- `legal_hold = true`인 상담은 보유기간이 지났더라도 자동 파기 함수에서 제외한다. 관리자 화면의 법적 보존 설정은 실제 법적 보존·분쟁 대응 필요성을 확인한 담당자만 변경하며, 해제 전에도 보존 필요성이 종료됐는지 확인한다.
 
 ## 5. 이메일 수신함 수동 점검
 
@@ -136,6 +175,6 @@ drop function if exists public.set_inquiry_purpose_completed_at();
 drop function if exists public.purge_expired_consultation_data();
 ```
 
-컬럼 제거는 기존 데이터와 관리자 화면 의존성을 확인한 후 별도 승인 없이 수행하지 않는다. **양방향 버전 불일치 모두 접수 장애를 일으킨다.** 새 프런트엔드는 희망일·상담 방식을 별도 필드로 보내므로 v4 Edge Function은 필수값 검증에서 거절할 수 있고, 구 프런트엔드는 두 필드를 보내지 않으므로 새 Edge Function이 접수를 거절할 수 있다. v4 호환 프런트엔드의 기준은 PR #1 병합 커밋 `477f5f94b3ed082c76ea03e7f489ce1a0426a793`의 `index.html`이다(해당 시점의 배포 소스와 동일한지 롤백 전 재확인).
+컬럼 제거는 기존 데이터와 관리자 화면 의존성을 확인한 후 별도 승인 없이 수행하지 않는다. **양방향 버전 불일치 모두 접수 문제를 일으킨다.** 새 프런트엔드는 희망일·상담 방식을 별도 필드로 보내지만 v4 Edge Function은 해당 필드를 읽지 않으므로 접수 자체는 진행되고 두 정보가 조용히 유실될 수 있다. 반대로 구 프런트엔드는 두 필드를 보내지 않으므로 새 Edge Function이 필수값 검증에서 접수를 거절한다. v4 호환 프런트엔드의 기준은 PR #1 병합 커밋 `477f5f94b3ed082c76ea03e7f489ce1a0426a793`의 `index.html`이다(해당 시점의 배포 소스와 동일한지 롤백 전 재확인).
 
 롤백 전에는 접수 일시 중지 화면/버전을 먼저 준비해 폼 제출을 비활성화하고 사용자에게 일시 중지 안내를 표시한 뒤 배포·캐시 반영을 확인한다. 캐시된 구·신 프런트엔드의 직접 요청까지 차단할 수 있는 서버 측 일시 중지 수단이 마련되어 있지 않다면 롤백 절차는 준비 완료로 간주하지 않는다. 이후 Edge Function과 프런트를 호환 버전 쌍으로 함께 되돌리고, 두 배포와 캐시 상태를 확인한 뒤 접수를 재개한다.
