@@ -38,12 +38,12 @@ declare
 begin
   if p_ip_hash is null or p_ip_hash !~ '^[0-9a-f]{64}$'
      or p_request_hash is null or p_request_hash !~ '^[0-9a-f]{64}$'
-     or p_name is null or pg_catalog.char_length(p_name) = 0 or pg_catalog.char_length(p_name) > 40
+     or p_name is null or pg_catalog.btrim(p_name) = '' or pg_catalog.char_length(p_name) > 40
      or p_phone is null or pg_catalog.char_length(p_phone) > 30
      or p_phone !~ '^[0-9+()[:space:]-]{7,30}
-     or p_message is null or pg_catalog.char_length(p_message) = 0 or pg_catalog.char_length(p_message) > 2000
-     or p_preferred_date is null or pg_catalog.char_length(p_preferred_date) = 0 or pg_catalog.char_length(p_preferred_date) > 120
-     or p_consult_method not in ('전화상담', '방문상담') then
+     or p_message is null or pg_catalog.btrim(p_message) = '' or pg_catalog.char_length(p_message) > 2000
+     or p_preferred_date is null or pg_catalog.btrim(p_preferred_date) = '' or pg_catalog.char_length(p_preferred_date) > 120
+     or p_consult_method is null or p_consult_method not in ('전화상담', '방문상담') then
     raise exception 'Invalid consultation payload';
   end if;
 
@@ -114,6 +114,8 @@ create trigger set_inquiry_purpose_completed_at
 before update of status on public.inquiries
 for each row
 execute function public.set_inquiry_purpose_completed_at();
+
+revoke all on function public.set_inquiry_purpose_completed_at() from public, anon, authenticated;
 
 create or replace function public.purge_expired_consultation_data()
 returns void
