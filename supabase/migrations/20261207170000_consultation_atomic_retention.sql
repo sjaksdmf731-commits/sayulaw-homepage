@@ -107,9 +107,11 @@ begin
   values (p_ip_hash, p_request_hash);
 
   insert into public.inquiries (
-    name, phone, message, preferred_date, consult_method, privacy_consent, consent_at
+    name, phone, message, preferred_date, consult_method,
+    privacy_consent, consent_at, retention_anchor_at
   ) values (
-    p_name, p_phone, p_message, p_preferred_date, p_consult_method, true, pg_catalog.now()
+    p_name, p_phone, p_message, p_preferred_date, p_consult_method,
+    true, pg_catalog.now(), pg_catalog.now()
   )
   returning id into v_inquiry_id;
 
