@@ -32,6 +32,12 @@ set purpose_completed_at = coalesce(purpose_completed_at, created_at, pg_catalog
 where status = 'done'
   and (purpose_completed_at is null or retention_anchor_at is null);
 
+-- Initialize a retention anchor for every pre-existing row. If created_at is
+-- unexpectedly NULL, start a conservative one-year window from migration time.
+update public.inquiries
+set retention_anchor_at = coalesce(created_at, pg_catalog.now())
+where retention_anchor_at is null;
+
 create index if not exists inquiries_retention_anchor_at_idx
   on public.inquiries (retention_anchor_at)
   where retention_anchor_at is not null;
