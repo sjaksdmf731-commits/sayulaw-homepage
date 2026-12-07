@@ -67,7 +67,7 @@ where jobname = 'sayul-consultation-retention-cleanup';
 
 - 완료 처리 시점에 `purpose_completed_at` 및 `retention_anchor_at`을 기록한다.
 - 완료 상태에서 다른 상태로 되돌리면 `retention_anchor_at`을 되돌린 시점으로 갱신한다. 오래된 `created_at`만을 근거로 즉시 삭제되지 않도록 하기 위함이다.
-- 미처리 데이터는 `retention_anchor_at`이 없으므로 `created_at` 기준 최대 1년을 적용한다.
+- 기존 미처리 데이터의 `retention_anchor_at`은 마이그레이션 시 접수일(`created_at`)로 초기화한다. 신규 미처리 건은 `retention_anchor_at`이 비어 있으므로 `created_at` 기준 최대 1년을 적용한다. `created_at`이 비어 있는 기존 행은 마이그레이션 시점부터 보수적으로 1년을 계산한다.
 - NULL 상태도 동일한 기준으로 누락 없이 평가한다.
 
 ## 5. 이메일 수신함 수동 점검
