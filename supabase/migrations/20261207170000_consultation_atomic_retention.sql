@@ -183,3 +183,19 @@ $function$;
 -- service_role is used by the public Edge Function and does not need direct purge access.
 revoke all on function public.purge_expired_consultation_data()
   from public, anon, authenticated, service_role;
+
+-- Enforce legal holds against manual admin deletion as well as scheduled purge.
+drop policy if exists "admin inquiry delete" on public.inquiries;
+create policy "admin inquiry delete"
+on public.inquiries
+for delete
+to authenticated
+using (
+  exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.is_admin = true
+  )
+  and legal_hold is not true
+);
