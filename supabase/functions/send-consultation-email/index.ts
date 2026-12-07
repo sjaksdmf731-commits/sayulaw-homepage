@@ -72,9 +72,9 @@ Deno.serve(async (request) => {
     return json(request, { error: "허용되지 않은 요청입니다." }, 403);
   }
 
-  // Fail closed: intake is accepted only when the deployment explicitly enables it.
-  // Keep this check before body parsing, database access, and email delivery.
-  if (Deno.env.get("CONSULTATION_INTAKE_ENABLED") !== "true") {
+  // Preserve the existing public intake by default; set this secret to "false"
+  // to pause submissions before parsing, database access, or email delivery.
+  if (Deno.env.get("CONSULTATION_INTAKE_ENABLED") === "false") {
     return json(request, { error: "현재 상담 접수를 일시 중지하고 있습니다." }, 503);
   }
 
@@ -86,9 +86,22 @@ Deno.serve(async (request) => {
     const body = rawBody as Record<string, unknown>;
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const phone = typeof body.phone === "string" ? body.phone.trim() : "";
-    const message = typeof body.message === "string" ? body.message.trim() : "";
-    const preferredDate = typeof body.preferredDate === "string" ? body.preferredDate.trim() : "";
-    const consultMethod = typeof body.consultMethod === "string" ? body.consultMethod.trim() : "";
+    const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
+    let message = rawMessage;
+    let preferredDate = typeof body.preferredDate === "string" ? body.preferredDate.trim() : "";
+    let consultMethod = typeof body.consultMethod === "string" ? body.consultMethod.trim() : "";
+
+    // Backward compatibility: the currently deployed v4 frontend sends these
+    // three values together in message. Parse that exact legacy payload so the
+    // Edge Function can be deployed before the updated frontend without loss.
+    if (!preferredDate || !consultMethod) {
+      const legacyMatch = /^상담 희망일:\\s*(.*?)\\r?\\n상담 희망내용:\\s*([\\s\\S]*?)\\r?\\n상담 방식:\\s*(전화상담|방문상담)\\s*$/.exec(rawMessage);
+      if (legacyMatch) {
+        if (!preferredDate) preferredDate = legacyMatch[1].trim();
+        if (!consultMethod) consultMethod = legacyMatch[3];
+        message = legacyMatch[2].trim();
+      }
+    }
     const privacyConsent = body.privacyConsent === true;
 
     if (!name || !phone || !message || !preferredDate || !consultMethod) {
