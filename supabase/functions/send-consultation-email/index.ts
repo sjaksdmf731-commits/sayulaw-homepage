@@ -77,9 +77,13 @@ Deno.serve(async (request) => {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const phone = typeof body.phone === "string" ? body.phone.trim() : "";
     const message = typeof body.message === "string" ? body.message.trim() : "";
+    const privacyConsent = body.privacyConsent === true;
 
     if (!name || !phone || !message) {
       return json(request, { error: "필수 상담 정보가 없습니다." }, 400);
+    }
+    if (!privacyConsent) {
+      return json(request, { error: "개인정보 수집·이용 동의가 필요합니다." }, 400);
     }
     if (name.length > 40 || phone.length > 30 || message.length > 2000) {
       return json(request, { error: "입력 가능한 글자 수를 초과했습니다." }, 400);
@@ -138,7 +142,10 @@ Deno.serve(async (request) => {
     if (insertError) throw insertError;
 
     const apiKey = Deno.env.get("RESEND_API_KEY");
-    if (!apiKey) throw new Error("RESEND_API_KEY is not configured.");
+    if (!apiKey) {
+      console.error("Consultation was saved, but RESEND_API_KEY is not configured.");
+      return json(request, { ok: true, email_sent: false });
+    }
 
     const submittedAt = new Intl.DateTimeFormat("ko-KR", {
       dateStyle: "full",
@@ -146,19 +153,25 @@ Deno.serve(async (request) => {
       timeZone: "Asia/Seoul",
     }).format(new Date());
 
-    const emailResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    let emailResponse: Response;
+    try {
+      emailResponse = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
         from: "SAYUL 홈페이지 <contact@sayulaw.co.kr>",
         to: ["contact@sayulaw.co.kr"],
         subject: `[SAYUL] 새 상담 신청 · ${name}`,
         html: `<div style="font-family:Arial,sans-serif;color:#17202d;line-height:1.7"><h2 style="margin:0 0 20px">새 상담 신청</h2><table style="border-collapse:collapse;width:100%;max-width:620px"><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">성명</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(name)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">연락처</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(phone)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">접수 시각</th><td style="padding:10px;border-bottom:1px solid #ddd">${submittedAt}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd;vertical-align:top">상담 내용</th><td style="padding:10px;border-bottom:1px solid #ddd;white-space:pre-wrap">${escapeHtml(message)}</td></tr></table></div>`,
-      }),
-    });
+        }),
+      });
+    } catch (emailError) {
+      console.error("Email notification request failed:", emailError);
+      return json(request, { ok: true, email_sent: false });
+    }
 
     if (!emailResponse.ok) {
       console.error("Email notification failed:", await emailResponse.text());
