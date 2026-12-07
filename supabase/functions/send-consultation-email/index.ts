@@ -72,6 +72,12 @@ Deno.serve(async (request) => {
     return json(request, { error: "허용되지 않은 요청입니다." }, 403);
   }
 
+  // Fail closed: intake is accepted only when the deployment explicitly enables it.
+  // Keep this check before body parsing, database access, and email delivery.
+  if (Deno.env.get("CONSULTATION_INTAKE_ENABLED") !== "true") {
+    return json(request, { error: "현재 상담 접수를 일시 중지하고 있습니다." }, 503);
+  }
+
   try {
     const rawBody: unknown = await request.json();
     if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
