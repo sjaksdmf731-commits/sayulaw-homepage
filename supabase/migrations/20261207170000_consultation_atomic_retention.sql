@@ -169,8 +169,9 @@ set search_path = ''
 as $function$
 begin
   delete from public.inquiries
-  where coalesce(retention_anchor_at, created_at)
-    <= pg_catalog.now() - interval '1 year'
+  where status = 'done'
+    and coalesce(retention_anchor_at, created_at)
+      <= pg_catalog.now() - interval '1 year'
     and legal_hold is not true;
 
   delete from public.consultation_rate_limits
