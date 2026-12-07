@@ -1,17 +1,34 @@
 -- Atomic consultation intake and documented retention lifecycle.
 -- Supabase Cron is backed by pg_cron. The extension is available in this project.
 create extension if not exists pg_cron with schema pg_catalog;
-grant usage on schema cron to postgres;
-grant all privileges on all tables in schema cron to postgres;
+-- The migration owner (postgres) owns the scheduled job and can access cron metadata.
 
 alter table public.inquiries
   add column if not exists preferred_date text,
   add column if not exists consult_method text,
   add column if not exists purpose_completed_at timestamptz;
 
-alter table public.inquiries
-  add constraint inquiries_consult_method_check
-  check (consult_method is null or consult_method in ('전화상담', '방문상담'));
+do $constraint$
+begin
+  if not exists (
+    select 1
+    from pg_catalog.pg_constraint
+    where conname = 'inquiries_consult_method_check'
+      and conrelid = 'public.inquiries'::regclass
+  ) then
+    alter table public.inquiries
+      add constraint inquiries_consult_method_check
+      check (consult_method is null or consult_method in ('전화상담', '방문상담'));
+  end if;
+end;
+$constraint$;
+
+-- Existing completed inquiries predate purpose_completed_at; use their
+-- original receipt time as a conservative, deterministic completion proxy.
+update public.inquiries
+set purpose_completed_at = coalesce(created_at, pg_catalog.now())
+where status = 'done'
+  and purpose_completed_at is null;
 
 create index if not exists inquiries_purpose_completed_at_idx
   on public.inquiries (purpose_completed_at)
@@ -128,8 +145,13 @@ set search_path = ''
 as $function$
 begin
   delete from public.inquiries
-  where purpose_completed_at is not null
-    and purpose_completed_at <= pg_catalog.now() - interval '1 year';
+  where (
+    status = 'done'
+    and coalesce(purpose_completed_at, created_at) <= pg_catalog.now() - interval '1 year'
+  ) or (
+    status <> 'done'
+    and created_at <= pg_catalog.now() - interval '1 year'
+  );
 
   delete from public.consultation_rate_limits
   where created_at <= pg_catalog.now() - interval '24 hours';
