@@ -172,4 +172,7 @@ begin
 end;
 $function$;
 
-revoke all on function public.purge_expired_consultation_data() from public, anon, authenticated;
+-- pg_cron runs the scheduled command as the role that registered the job;
+-- service_role is used by the public Edge Function and does not need direct purge access.
+revoke all on function public.purge_expired_consultation_data()
+  from public, anon, authenticated, service_role;
