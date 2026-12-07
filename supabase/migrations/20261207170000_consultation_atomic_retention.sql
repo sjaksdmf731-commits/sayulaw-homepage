@@ -7,8 +7,8 @@ alter table public.inquiries
   add column if not exists preferred_date text,
   add column if not exists consult_method text,
   add column if not exists purpose_completed_at timestamptz,
-  add column if not exists retention_anchor_at timestamptz;
-  ,add column if not exists legal_hold boolean
+  add column if not exists retention_anchor_at timestamptz,
+  add column if not exists legal_hold boolean;
 
 -- Protect inserts made outside submit_consultation (including temporary
 -- rollback to the previous Edge Function) from missing a retention anchor.
