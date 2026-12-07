@@ -9,6 +9,11 @@ alter table public.inquiries
   add column if not exists purpose_completed_at timestamptz,
   add column if not exists retention_anchor_at timestamptz;
 
+-- Protect inserts made outside submit_consultation (including temporary
+-- rollback to the previous Edge Function) from missing a retention anchor.
+alter table public.inquiries
+  alter column retention_anchor_at set default pg_catalog.now();
+
 do $constraint$
 begin
   if not exists (
@@ -168,4 +173,3 @@ end;
 $function$;
 
 revoke all on function public.purge_expired_consultation_data() from public, anon, authenticated;
-
