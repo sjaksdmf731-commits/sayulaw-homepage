@@ -73,20 +73,32 @@ Deno.serve(async (request) => {
   }
 
   try {
-    const body = await request.json();
+    const rawBody: unknown = await request.json();
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return json(request, { error: "요청 형식이 올바르지 않습니다." }, 400);
+    }
+    const body = rawBody as Record<string, unknown>;
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const phone = typeof body.phone === "string" ? body.phone.trim() : "";
     const message = typeof body.message === "string" ? body.message.trim() : "";
+    const preferredDate = typeof body.preferredDate === "string" ? body.preferredDate.trim() : "";
+    const consultMethod = typeof body.consultMethod === "string" ? body.consultMethod.trim() : "";
     const privacyConsent = body.privacyConsent === true;
 
-    if (!name || !phone || !message) {
+    if (!name || !phone || !message || !preferredDate || !consultMethod) {
       return json(request, { error: "필수 상담 정보가 없습니다." }, 400);
     }
     if (!privacyConsent) {
       return json(request, { error: "개인정보 수집·이용 동의가 필요합니다." }, 400);
     }
-    if (name.length > 40 || phone.length > 30 || message.length > 2000) {
-      return json(request, { error: "입력 가능한 글자 수를 초과했습니다." }, 400);
+    if (
+      name.length > 40 ||
+      phone.length > 30 ||
+      preferredDate.length > 120 ||
+      message.length > 2000 ||
+      !["전화상담", "방문상담"].includes(consultMethod)
+    ) {
+      return json(request, { error: "입력 내용을 확인해주세요." }, 400);
     }
     if (!/^[0-9+()\-\s]{7,30}$/.test(phone)) {
       return json(request, { error: "연락처 형식을 확인해주세요." }, 400);
@@ -104,20 +116,36 @@ Deno.serve(async (request) => {
 
     const ipHash = await sha256(getClientIp(request));
     const requestHash = await sha256(
-      [ipHash, name, phone.replace(/\s/g, ""), message].join("|"),
+      [
+        ipHash,
+        name,
+        phone.replace(/\s/g, ""),
+        preferredDate,
+        consultMethod,
+        message,
+      ].join("|"),
     );
 
-    const { data: limitResult, error: limitError } = await admin.rpc(
-      "check_consultation_rate_limit",
+    // Both writes happen in one Postgres transaction. An inquiry insert failure
+    // rolls back its rate-limit record, so a legitimate retry is not blocked.
+    const { data: submissionResult, error: submissionError } = await admin.rpc(
+      "submit_consultation",
       {
         p_ip_hash: ipHash,
         p_request_hash: requestHash,
+        p_name: name,
+        p_phone: phone,
+        p_message: message,
+        p_preferred_date: preferredDate,
+        p_consult_method: consultMethod,
       },
     );
 
-    if (limitError) throw limitError;
+    if (submissionError) throw submissionError;
 
-    const decision = Array.isArray(limitResult) ? limitResult[0] : limitResult;
+    const decision = Array.isArray(submissionResult)
+      ? submissionResult[0]
+      : submissionResult;
     if (!decision?.allowed) {
       const duplicate = decision?.reason === "duplicate";
       return json(
@@ -131,15 +159,6 @@ Deno.serve(async (request) => {
         429,
       );
     }
-
-    const { error: insertError } = await admin.from("inquiries").insert({
-      name,
-      phone,
-      message,
-      privacy_consent: true,
-      consent_at: new Date().toISOString(),
-    });
-    if (insertError) throw insertError;
 
     const apiKey = Deno.env.get("RESEND_API_KEY");
     if (!apiKey) {
@@ -165,7 +184,7 @@ Deno.serve(async (request) => {
         from: "SAYUL 홈페이지 <contact@sayulaw.co.kr>",
         to: ["contact@sayulaw.co.kr"],
         subject: `[SAYUL] 새 상담 신청 · ${name}`,
-        html: `<div style="font-family:Arial,sans-serif;color:#17202d;line-height:1.7"><h2 style="margin:0 0 20px">새 상담 신청</h2><table style="border-collapse:collapse;width:100%;max-width:620px"><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">성명</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(name)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">연락처</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(phone)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">접수 시각</th><td style="padding:10px;border-bottom:1px solid #ddd">${submittedAt}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd;vertical-align:top">상담 내용</th><td style="padding:10px;border-bottom:1px solid #ddd;white-space:pre-wrap">${escapeHtml(message)}</td></tr></table></div>`,
+        html: `<div style="font-family:Arial,sans-serif;color:#17202d;line-height:1.7"><h2 style="margin:0 0 20px">새 상담 신청</h2><table style="border-collapse:collapse;width:100%;max-width:620px"><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">성명</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(name)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">연락처</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(phone)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">접수 시각</th><td style="padding:10px;border-bottom:1px solid #ddd">${submittedAt}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">상담 희망일</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(preferredDate)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd">상담 방식</th><td style="padding:10px;border-bottom:1px solid #ddd">${escapeHtml(consultMethod)}</td></tr><tr><th style="text-align:left;padding:10px;border-bottom:1px solid #ddd;vertical-align:top">상담 내용</th><td style="padding:10px;border-bottom:1px solid #ddd;white-space:pre-wrap">${escapeHtml(message)}</td></tr></table></div>`,
         }),
       });
     } catch (emailError) {
