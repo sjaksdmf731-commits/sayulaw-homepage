@@ -177,4 +177,20 @@ drop function if exists public.purge_expired_consultation_data();
 
 컬럼 제거는 기존 데이터와 관리자 화면 의존성을 확인한 후 별도 승인 없이 수행하지 않는다. **양방향 버전 불일치 모두 접수 문제를 일으킨다.** 새 프런트엔드는 희망일·상담 방식을 별도 필드로 보내지만 v4 Edge Function은 해당 필드를 읽지 않으므로 접수 자체는 진행되고 두 정보가 조용히 유실될 수 있다. 반대로 구 프런트엔드는 두 필드를 보내지 않으므로 새 Edge Function이 필수값 검증에서 접수를 거절한다. v4 호환 프런트엔드의 기준은 PR #1 병합 커밋 `477f5f94b3ed082c76ea03e7f489ce1a0426a793`의 `index.html`이다(해당 시점의 배포 소스와 동일한지 롤백 전 재확인).
 
+새 Edge Function에서는 `CONSULTATION_INTAKE_ENABLED`를 `true`가 아닌 값으로 설정하면 HTTP 503으로 접수를 중지할 수 있다. 단, v4로 Edge Function을 되돌리면 이 환경변수 확인 코드도 사라진다. **v4로 되돌리는 동안에도 서버 측 차단을 유지해야 하므로**, 롤백 전에 아래 RPC 권한 회수 절차를 별도 승인받아 실행한다. 이 비상 차단은 v4의 기존 RPC와 신규 RPC 양쪽을 막으며, 구버전 함수에서는 일반 서버 오류(503이 아닐 수 있음)로 표시된다. 실제 운영 적용 전 함수 시그니처와 권한을 확인한다.
+
+```sql
+-- 별도 승인 후 실행: 구·신 Edge Function의 접수 RPC 호출을 모두 차단
+revoke execute on function public.check_consultation_rate_limit(text, text) from service_role;
+revoke execute on function public.submit_consultation(text, text, text, text, text, text, text) from service_role;
+```
+
+호환되는 Edge Function과 프런트엔드 배포가 확인되고 접수 재개 승인을 받은 뒤에만 권한을 복구한다.
+
+```sql
+-- 별도 승인 후 실행: 두 RPC의 기존 service_role 권한을 복구
+ grant execute on function public.check_consultation_rate_limit(text, text) to service_role;
+ grant execute on function public.submit_consultation(text, text, text, text, text, text, text) to service_role;
+```
+
 롤백 전에는 접수 일시 중지 화면/버전을 먼저 준비해 폼 제출을 비활성화하고 사용자에게 일시 중지 안내를 표시한 뒤 배포·캐시 반영을 확인한다. 캐시된 구·신 프런트엔드의 직접 요청까지 차단할 수 있는 서버 측 일시 중지 수단이 마련되어 있지 않다면 롤백 절차는 준비 완료로 간주하지 않는다. 이후 Edge Function과 프런트를 호환 버전 쌍으로 함께 되돌리고, 두 배포와 캐시 상태를 확인한 뒤 접수를 재개한다.
