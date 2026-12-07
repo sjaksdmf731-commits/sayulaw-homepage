@@ -40,7 +40,7 @@ begin
      or p_request_hash is null or p_request_hash !~ '^[0-9a-f]{64}$'
      or p_name is null or pg_catalog.btrim(p_name) = '' or pg_catalog.char_length(p_name) > 40
      or p_phone is null or pg_catalog.char_length(p_phone) > 30
-     or p_phone !~ '^[0-9+()[:space:]-]{7,30}
+     or p_phone !~ '^[0-9+()[:space:]-]{7,30}$'
      or p_message is null or pg_catalog.btrim(p_message) = '' or pg_catalog.char_length(p_message) > 2000
      or p_preferred_date is null or pg_catalog.btrim(p_preferred_date) = '' or pg_catalog.char_length(p_preferred_date) > 120
      or p_consult_method is null or p_consult_method not in ('전화상담', '방문상담') then
