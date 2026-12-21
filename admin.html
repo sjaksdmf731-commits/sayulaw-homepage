@@ -31,7 +31,6 @@
    <section class="analytics-box"><h3>일별 방문 추이</h3><div id="gaTrend" class="analytics-bars"></div></section>
    <section class="analytics-box"><h3>유입 경로</h3><div id="gaChannels" class="analytics-list"></div></section>
    <section class="analytics-box"><h3>기기별 방문</h3><div id="gaDevices" class="analytics-list"></div></section>
-   <section class="analytics-box"><h3>상담 버튼 클릭 위치</h3><div id="gaCtaLocations" class="analytics-list"></div></section>
   </div>
  </div>
  <p class="analytics-footnote">※ GA4 집계 데이터이며 실시간 수치가 아닐 수 있습니다. 상담 신청 이벤트는 GA4 태그 및 이벤트 설치 이후부터 집계됩니다. 상담 신청자의 개인정보와 상담 내용은 이 화면에 표시하거나 Google로 전송하지 않습니다.</p>
@@ -145,7 +144,6 @@ else{
    document.getElementById("gaTrend").innerHTML=trend.length?trend.map(x=>{const v=Number(x.activeUsers)||0;const date=String(x.date||"");return '<div class="analytics-bar-wrap" title="'+h(date)+': '+numberFormat(v)+'"><div class="analytics-bar" style="height:'+Math.max(2,v/max*100)+'%"></div><span class="analytics-bar-label">'+h(date.slice(4,6)+"/"+date.slice(6,8))+'</span></div>'}).join(""):'<div class="analytics-empty">표시할 데이터가 없습니다.</div>';
    renderAnalyticsList("gaChannels",d.channels||[],"channel","sessions");
    renderAnalyticsList("gaDevices",d.devices||[],"device","activeUsers");
-   renderAnalyticsList("gaCtaLocations",d.ctaLocations||[],"location","eventCount");
    analyticsContent.classList.remove("hidden");
    document.getElementById("analyticsUpdated").textContent="조회 "+new Date().toLocaleString("ko-KR");
  }
