@@ -104,7 +104,8 @@ Deno.serve(async (request) => {
     }
 
     const googleToken = await getGoogleAccessToken(serviceAccount);
-    const dateRanges = [{ startDate: `${days}daysAgo`, endDate: "today" }];
+    // GA4 date ranges are inclusive; subtract one so 7/30/90 means exactly that many calendar days including today.
+    const dateRanges = [{ startDate: `${days - 1}daysAgo`, endDate: "today" }];
     const [summary, trend, channels, devices, events] = await Promise.all([
       runReport(googleToken, propertyId, { dateRanges, metrics: [{ name: "activeUsers" }, { name: "sessions" }, { name: "screenPageViews" }] }),
       runReport(googleToken, propertyId, { dateRanges, dimensions: [{ name: "date" }], metrics: [{ name: "activeUsers" }], orderBys: [{ dimension: { dimensionName: "date" } }], limit: 90 }),
