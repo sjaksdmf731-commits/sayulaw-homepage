@@ -75,8 +75,7 @@ Deno.serve(async (request) => {
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    if (!supabaseUrl || !anonKey) {
       return respond(request, { ok: false, message: "관리자 통계 인증 설정이 완료되지 않았습니다." }, 503);
     }
     const userClient = createClient(supabaseUrl, anonKey, {
@@ -86,8 +85,9 @@ Deno.serve(async (request) => {
     const { data: userResult, error: userError } = await userClient.auth.getUser(accessToken);
     if (userError || !userResult.user) return respond(request, { ok: false, message: "로그인 세션이 유효하지 않습니다." }, 401);
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data: profile, error: profileError } = await adminClient.from("profiles").select("is_admin").eq("id", userResult.user.id).single();
+    // Read the caller's own profile with their JWT so the existing self-read RLS policy applies.
+    // No service-role key is needed for this authorization check.
+    const { data: profile, error: profileError } = await userClient.from("profiles").select("is_admin").eq("id", userResult.user.id).single();
     if (profileError || profile?.is_admin !== true) return respond(request, { ok: false, message: "관리자 권한이 확인되지 않습니다." }, 403);
 
     const body = await request.json().catch(() => ({}));
