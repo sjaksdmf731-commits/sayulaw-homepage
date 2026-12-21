@@ -16,7 +16,7 @@
 - `GA4_PROPERTY_ID`: GA4 속성 ID(숫자)
 - `GA4_SERVICE_ACCOUNT_JSON`: 서비스 계정 JSON 전체를 한 줄 JSON으로 저장
 
-기존 Supabase 기본 환경 변수(`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`)도 함수 런타임에서 사용할 수 있어야 합니다. 서비스 계정 JSON을 GitHub, 프런트엔드, 일반 문서에 올리지 마세요.
+함수는 Supabase 기본 환경 변수 `SUPABASE_URL`, `SUPABASE_ANON_KEY`를 사용합니다. 관리자 프로필은 요청자의 JWT로 조회하여 기존 본인 프로필 읽기 RLS 정책을 적용하므로 `SUPABASE_SERVICE_ROLE_KEY`를 사용하지 않습니다. 서비스 계정 JSON을 GitHub, 프런트엔드, 일반 문서에 올리지 마세요.
 
 ## 배포 및 확인
 
