@@ -8,7 +8,22 @@
 <meta name="google-site-verification" content="DoDMbyvID5WiBY2K4nlOB-T-NTShRzi7u89ZLFfCj6g">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://sayulaw.co.kr/">
-<script>if("scrollRestoration" in history)history.scrollRestoration="auto";</script>
+<script>
+if("scrollRestoration" in history)history.scrollRestoration="manual";
+(function(){
+  function restoreConsultAnchor(){
+    if(location.hash!=="#consult")return;
+    var target=document.getElementById("consult");
+    if(!target)return;
+    target.scrollIntoView({behavior:"auto",block:"start"});
+  }
+  document.addEventListener("DOMContentLoaded",function(){
+    requestAnimationFrame(function(){requestAnimationFrame(restoreConsultAnchor);});
+  },{once:true});
+  window.addEventListener("load",function(){setTimeout(restoreConsultAnchor,120);},{once:true});
+  window.addEventListener("pageshow",function(){setTimeout(restoreConsultAnchor,120);});
+})();
+</script>
 <title>법률사무소 사율 | 법률을 넘어, 사람을 봅니다.</title>
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/sayul-emblem-favicon.png">
 <link rel="shortcut icon" href="/assets/sayul-emblem-favicon.png">
